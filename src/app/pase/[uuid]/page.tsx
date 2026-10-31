@@ -8,6 +8,7 @@ import { HeroVideo } from "@/components/invitation/hero-video";
 import { MusicPlayer, type MusicPlayerHandle } from "@/components/invitation/music-player";
 import { PhotoCarousel } from "@/components/invitation/photo-carousel";
 import { CoupleName } from "@/components/invitation/couple-name";
+import { DateCalendar } from "@/components/invitation/date-calendar";
 import { coupleFirstNames } from "@/lib/event-format";
 import {
   INVITATION_MUSIC,
@@ -46,6 +47,8 @@ interface PassData {
   venue_lng: number;
   couple_name: string;
   event_date: string;
+  /** Día de la boda 'AAAA-MM-DD' para el calendario */
+  event_day?: string | null;
   /** El organizador configuró un lugar sorpresa que se revela al confirmar */
   reveal_enabled: boolean;
   /** El servidor ya entregó el lugar real (el grupo confirmó) */
@@ -597,6 +600,13 @@ export default function GuestPassPage({
                 <p className="text-center text-xs text-slate-500 tracking-wider -mt-2 mb-4">
                   {passData.event_date}
                 </p>
+
+                {/* Calendario: el gran día */}
+                {passData.event_day && (
+                  <div className="mt-6 mb-8">
+                    <DateCalendar isoDate={passData.event_day} />
+                  </div>
+                )}
                 <div className="grid grid-cols-2">
                   {details.map((item, i) => (
                     <div

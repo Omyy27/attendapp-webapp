@@ -639,6 +639,20 @@ body {
   to { transform: translateX(120%); }
 }
 
+/* Corazón del calendario: late suave */
+.heart-beat {
+  animation: heart-beat 1.8s ease-in-out infinite;
+}
+@keyframes heart-beat {
+  0%, 100% { transform: scale(1); }
+  15% { transform: scale(1.12); }
+  30% { transform: scale(1); }
+  45% { transform: scale(1.08); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .heart-beat { animation: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .env-stage,
   .env-seal,

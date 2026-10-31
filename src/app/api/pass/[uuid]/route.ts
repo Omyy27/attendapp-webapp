@@ -198,6 +198,8 @@ export async function GET(
         // Iniciales para el sobre y la previa (null = mostrar el nombre completo)
         couple_initials: wedding.cover_initials ? coupleInitials(wedding.couple_name) : null,
         event_date: formatEventDate(wedding.event_date) + (fullAddress ? ` \u00b7 ${fullAddress}` : ""),
+        // D\u00eda de la boda como 'AAAA-MM-DD' para el calendario de la invitaci\u00f3n
+        event_day: (wedding.event_date || "").slice(0, 10) || null,
         confirmed,
         confirm_mode: confirmMode,
         reveal_enabled: revealEnabled,
