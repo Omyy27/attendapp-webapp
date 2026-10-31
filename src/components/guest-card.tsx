@@ -19,6 +19,8 @@ export interface Guest {
     name: string;
     table_number: number;
     pass_uuid?: string;
+    /** De quién es invitada la invitación; null/ausente = novia */
+    side?: "bride" | "groom" | null;
   };
 }
 

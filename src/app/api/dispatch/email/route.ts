@@ -63,6 +63,28 @@ export async function POST(request: NextRequest) {
       .eq("id", organizer.wedding_id)
       .single();
 
+    // Invitados del novio: el correo muestra el lugar real en vez de la dirección
+    // pública. `side` (migración 011) y `reveal_*` (003) pueden no existir: se ignora.
+    const { data: sideRow } = await supabase
+      .from("guest_groups")
+      .select("side")
+      .eq("id", group.id)
+      .single();
+    const { data: revealRow } = await supabase
+      .from("weddings")
+      .select("reveal_venue_name, reveal_venue_address, reveal_venue_city")
+      .eq("id", organizer.wedding_id)
+      .single();
+    const useRevealVenue =
+      (sideRow as { side?: string | null } | null)?.side === "groom" && !!revealRow?.reveal_venue_name;
+    const venueSource = useRevealVenue
+      ? {
+          name: revealRow?.reveal_venue_name,
+          address: revealRow?.reveal_venue_address,
+          city: revealRow?.reveal_venue_city,
+        }
+      : { name: wedding?.venue_name, address: wedding?.venue_address, city: wedding?.venue_city };
+
     // Modo de confirmación (la columna puede no existir si falta la migración 005)
     const { data: modeRow } = await supabase
       .from("weddings")
@@ -101,7 +123,7 @@ export async function POST(request: NextRequest) {
 
     // 5. Construir datos del correo
     const eventDate = formatEventDate(wedding?.event_date);
-    const venueAddress = [wedding?.venue_address, wedding?.venue_city]
+    const venueAddress = [venueSource.address, venueSource.city]
       .filter(Boolean)
       .join(", ");
     const origin = new URL(request.url).origin;
@@ -110,7 +132,7 @@ export async function POST(request: NextRequest) {
       passUrl: `${origin}/pase/${group.pass_uuid}`,
       coupleName: wedding?.couple_name || "Los novios",
       eventDate,
-      venueName: wedding?.venue_name || "",
+      venueName: venueSource.name || "",
       venueAddress,
       dressCode: wedding?.dress_code || "Formal",
       confirmViaSender,

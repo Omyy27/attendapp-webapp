@@ -70,6 +70,8 @@ export interface GuestGroup {
   pass_sent_via: string | null;
   pass_sent_at: string | null;
   pass_opened_at: string | null;
+  /** De quién es invitada (migración 011); null = novia */
+  side?: "bride" | "groom" | null;
   guest_count?: number;
 }
 

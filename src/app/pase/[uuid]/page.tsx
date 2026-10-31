@@ -9,6 +9,7 @@ import { MusicPlayer, type MusicPlayerHandle } from "@/components/invitation/mus
 import { PhotoCarousel } from "@/components/invitation/photo-carousel";
 import { CoupleName } from "@/components/invitation/couple-name";
 import { DateCalendar } from "@/components/invitation/date-calendar";
+import { Countdown } from "@/components/invitation/countdown";
 import { coupleFirstNames } from "@/lib/event-format";
 import {
   INVITATION_MUSIC,
@@ -49,6 +50,8 @@ interface PassData {
   event_date: string;
   /** Día de la boda 'AAAA-MM-DD' para el calendario */
   event_day?: string | null;
+  /** Instante ISO del inicio de la ceremonia, para el contador regresivo */
+  countdown_target?: string | null;
   /** El organizador configuró un lugar sorpresa que se revela al confirmar */
   reveal_enabled: boolean;
   /** El servidor ya entregó el lugar real (el grupo confirmó) */
@@ -605,6 +608,13 @@ export default function GuestPassPage({
                 {passData.event_day && (
                   <div className="mt-6 mb-8">
                     <DateCalendar isoDate={passData.event_day} />
+                  </div>
+                )}
+
+                {/* Contador regresivo hasta la ceremonia */}
+                {passData.countdown_target && (
+                  <div className="mb-10">
+                    <Countdown target={passData.countdown_target} />
                   </div>
                 )}
                 <div className="grid grid-cols-2">

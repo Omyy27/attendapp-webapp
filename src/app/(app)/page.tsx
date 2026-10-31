@@ -44,6 +44,9 @@ export default function DashboardPage() {
   const [currentTime, setCurrentTime] = useState("");
   const [activeTables, setActiveTables] = useState(0);
   const [tableFilter, setTableFilter] = useState("Todas");
+  // Filtro por quién invitó: null = todos
+  const [sideFilter, setSideFilter] = useState<"bride" | "groom" | null>(null);
+  const [hasSides, setHasSides] = useState(false);
   const [page, setPage] = useState(1);
   const [role, setRole] = useState("organizer");
 
@@ -108,10 +111,15 @@ export default function DashboardPage() {
     setWeddingId(organizer.wedding_id);
     setRole(organizer.role || "organizer");
 
-    const [weddingResult, groupsResult] = await Promise.all([
+    const [weddingResult, groupsWithSide] = await Promise.all([
       supabase.from("weddings").select("couple_name").eq("id", organizer.wedding_id).single(),
-      supabase.from("guest_groups").select("id, name, table_number, pass_uuid").eq("wedding_id", organizer.wedding_id),
+      supabase.from("guest_groups").select("id, name, table_number, pass_uuid, side").eq("wedding_id", organizer.wedding_id),
     ]);
+    // Si falta la migración 011 (columna `side`), se carga sin ella
+    const groupsResult = groupsWithSide.error
+      ? await supabase.from("guest_groups").select("id, name, table_number, pass_uuid").eq("wedding_id", organizer.wedding_id)
+      : groupsWithSide;
+    setHasSides(!groupsWithSide.error);
 
     if (weddingResult.data) setCoupleName(weddingResult.data.couple_name);
 
@@ -228,7 +236,7 @@ export default function DashboardPage() {
     };
   }, [supabase]);
 
-  useEffect(() => { setPage(1); }, [searchQuery, activeFilter, tableFilter]);
+  useEffect(() => { setPage(1); }, [searchQuery, activeFilter, tableFilter, sideFilter]);
 
   const filteredGuests = useMemo(() => guests.filter((guest) => {
     const matchesSearch =
@@ -247,8 +255,11 @@ export default function DashboardPage() {
     const matchesTable =
       tableFilter === "Todas" || String(guest.group?.table_number) === tableFilter;
 
-    return matchesSearch && matchesFilter && matchesTable;
-  }), [guests, searchQuery, activeFilter, tableFilter]);
+    const matchesSide =
+      !sideFilter || (guest.group?.side === "groom" ? "groom" : "bride") === sideFilter;
+
+    return matchesSearch && matchesFilter && matchesTable && matchesSide;
+  }), [guests, searchQuery, activeFilter, tableFilter, sideFilter]);
 
   const totalPages = Math.ceil(filteredGuests.length / ITEMS_PER_PAGE);
   const paginatedGuests = useMemo(() => filteredGuests.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE), [filteredGuests, page]);
@@ -545,6 +556,25 @@ export default function DashboardPage() {
                 {filter}
               </button>
             ))}
+            {hasSides && (
+              <>
+                <span className="w-px h-4 bg-line-strong mx-0.5 shrink-0" />
+                {([["bride", "Novia"], ["groom", "Novio"]] as const).map(([side, label]) => (
+                  <button
+                    key={side}
+                    onClick={() => setSideFilter((cur) => (cur === side ? null : side))}
+                    aria-pressed={sideFilter === side}
+                    className={`whitespace-nowrap text-xs font-semibold px-3 py-1.5 rounded-full transition-colors ${
+                      sideFilter === side
+                        ? "bg-ink text-white dark:bg-gold dark:text-ink"
+                        : "bg-card border border-line-strong text-content-soft hover:bg-field"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </>
+            )}
             {availableTables.length > 0 && (
               <>
                 <span className="w-px h-4 bg-line-strong mx-0.5 shrink-0" />

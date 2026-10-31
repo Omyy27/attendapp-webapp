@@ -88,3 +88,18 @@ export function formatGuestNames(
   if (names.length <= 1) return names[0] || "";
   return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 }
+
+/**
+ * Zona horaria del evento. Colombia no tiene horario de verano, así que el
+ * desfase es fijo. Se usa para el contador regresivo de la invitación.
+ */
+export const EVENT_UTC_OFFSET = "-05:00";
+
+/** '2026-12-23' + '18:00' → '2026-12-23T18:00:00-05:00' (null si no es válido) */
+export function eventInstant(day?: string | null, hhmm?: string | null): string | null {
+  const d = /^(\d{4}-\d{2}-\d{2})/.exec(day || "");
+  if (!d) return null;
+  const t = /^(\d{1,2}):(\d{2})/.exec(hhmm || "00:00");
+  if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) return null;
+  return `${d[1]}T${t[1].padStart(2, "0")}:${t[2]}:00${EVENT_UTC_OFFSET}`;
+}

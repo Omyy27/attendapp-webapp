@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useSupabase } from "@/lib/use-supabase";
+import { SideSelector, type GroupSide } from "@/components/side-selector";
 
 interface AddGuestModalProps {
   isOpen: boolean;
@@ -31,6 +32,9 @@ export function AddGuestModal({
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupTable, setNewGroupTable] = useState("");
   const [isNewGroup, setIsNewGroup] = useState(true);
+  const [side, setSide] = useState<GroupSide>("bride");
+  // La columna `side` puede no existir aún (migración 011): entonces no se muestra
+  const [sideSupported, setSideSupported] = useState(false);
   const [groups, setGroups] = useState<GuestGroupOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -51,6 +55,13 @@ export function AddGuestModal({
       .order("name");
 
     setGroups(data || []);
+
+    const { error: sideError } = await supabase
+      .from("guest_groups")
+      .select("side")
+      .eq("wedding_id", weddingId)
+      .limit(1);
+    setSideSupported(!sideError);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -74,6 +85,7 @@ export function AddGuestModal({
             wedding_id: weddingId,
             name: newGroupName.trim(),
             table_number: newGroupTable ? parseInt(newGroupTable) : null,
+            ...(sideSupported ? { side } : {}),
           })
           .select()
           .single();
@@ -107,6 +119,7 @@ export function AddGuestModal({
       setSlots(1);
       setNewGroupName("");
       setNewGroupTable("");
+      setSide("bride");
       setSelectedGroupId("");
       onGuestAdded();
       onClose();
@@ -267,6 +280,7 @@ export function AddGuestModal({
                   min="1"
                   className="w-full bg-field border border-line-strong rounded-lg px-3 py-2.5 text-base text-content placeholder:text-muted-soft focus:outline-none focus:ring-2 focus:ring-ink/10"
                 />
+                {sideSupported && <SideSelector value={side} onChange={setSide} />}
               </div>
             ) : (
               <select

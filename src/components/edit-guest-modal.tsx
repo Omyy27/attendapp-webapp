@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useSupabase } from "@/lib/use-supabase";
+import { SideSelector, type GroupSide } from "@/components/side-selector";
 
 interface EditGuestModalProps {
   isOpen: boolean;
@@ -47,8 +48,35 @@ export function EditGuestModal({
   const [groups, setGroups] = useState<GuestGroupOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  // Lado de la invitación elegida; null = columna `side` no existe (migración 011)
+  const [side, setSide] = useState<GroupSide | null>(null);
+  const [initialSide, setInitialSide] = useState<GroupSide | null>(null);
 
   const supabase = useSupabase();
+
+  // Al cambiar de invitación, cargar de quién es invitada
+  useEffect(() => {
+    if (!isOpen || !selectedGroupId) return;
+    let cancelled = false;
+    supabase
+      .from("guest_groups")
+      .select("side")
+      .eq("id", selectedGroupId)
+      .single()
+      .then(({ data, error: sideError }) => {
+        if (cancelled) return;
+        const value: GroupSide | null = sideError
+          ? null
+          : (data as { side?: string | null } | null)?.side === "groom"
+            ? "groom"
+            : "bride";
+        setSide(value);
+        setInitialSide(value);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, selectedGroupId, supabase]);
 
   useEffect(() => {
     if (isOpen && guest) {
@@ -92,6 +120,15 @@ export function EditGuestModal({
         .eq("id", guest.id);
 
       if (updateError) throw updateError;
+
+      // Aplica a toda la invitación (grupo), no solo a este invitado
+      if (side && side !== initialSide) {
+        const { error: sideError } = await supabase
+          .from("guest_groups")
+          .update({ side })
+          .eq("id", selectedGroupId);
+        if (sideError) throw sideError;
+      }
 
       onGuestUpdated({
         id: guest.id,
@@ -226,6 +263,14 @@ export function EditGuestModal({
               ))}
             </select>
           </div>
+
+          {side && (
+            <SideSelector
+              value={side}
+              onChange={setSide}
+              hint="Aplica a toda la invitación. Los invitados del novio ven directo el lugar de la recepción."
+            />
+          )}
 
           <button
             type="submit"

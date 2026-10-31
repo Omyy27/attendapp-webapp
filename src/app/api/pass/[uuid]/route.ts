@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { coupleInitials, formatEventDate, formatGuestNames, formatLongDate, formatTime } from "@/lib/event-format";
+import { coupleInitials, eventInstant, formatEventDate, formatGuestNames, formatLongDate, formatTime } from "@/lib/event-format";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -135,10 +135,20 @@ export async function GET(
       confirmMode === "organizer"
         ? (confirmedCount || 0) > 0
         : guestCount > 0 && (confirmedCount || 0) >= guestCount;
-    const revealEnabled = !!wedding.reveal_venue_name;
+    // Invitados del novio: ven directo el lugar real, sin la dirección pública ni
+    // la revelación al confirmar. La columna `side` puede no existir (migración 011).
+    const { data: sideRow } = await supabaseAdmin
+      .from("guest_groups")
+      .select("side")
+      .eq("id", group.id)
+      .single();
+    const isGroomSide = (sideRow as { side?: string | null } | null)?.side === "groom";
+
+    const hasRevealVenue = !!wedding.reveal_venue_name;
+    const revealEnabled = hasRevealVenue && !isGroomSide;
     const revealed = revealEnabled && confirmed;
 
-    const venue = revealed
+    const venue = revealed || (hasRevealVenue && isGroomSide)
       ? {
           name: wedding.reveal_venue_name as string,
           address: wedding.reveal_venue_address,
@@ -200,6 +210,11 @@ export async function GET(
         event_date: formatEventDate(wedding.event_date) + (fullAddress ? ` \u00b7 ${fullAddress}` : ""),
         // D\u00eda de la boda como 'AAAA-MM-DD' para el calendario de la invitaci\u00f3n
         event_day: (wedding.event_date || "").slice(0, 10) || null,
+        // Instante al que llega a cero el contador: inicio de la ceremonia (o de la recepción)
+        countdown_target: eventInstant(
+          wedding.ceremony_date || wedding.event_date,
+          wedding.ceremony_time || wedding.reception_time
+        ),
         confirmed,
         confirm_mode: confirmMode,
         reveal_enabled: revealEnabled,
