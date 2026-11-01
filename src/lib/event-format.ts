@@ -78,13 +78,29 @@ export function coupleFirstNames(coupleName?: string | null): string | null {
 /**
  * A quién va dirigida la invitación, con los nombres de sus invitados:
  * "Ana Pérez", "Ana Pérez y Luis Gómez", "Ana, Luis y Sofía Gómez".
+ *
+ * Acompañantes sin nombre propio que se registran con el nombre de su pareja y
+ * la relación entre paréntesis se muestran solo con la relación:
+ * "Ana Pérez (Esposo)" junto a "Ana Pérez" → "Ana Pérez y Esposo".
+ * Si dentro del paréntesis va "Relación, Nombre", se usa el nombre:
+ * "Ana Pérez (Amigo, Hekman)" → "Ana Pérez y Hekman".
  */
 export function formatGuestNames(
   guests: { first_name: string | null; last_name: string | null }[]
 ): string {
-  const names = guests
+  const full = guests
     .map((g) => [g.first_name, g.last_name].map((s) => s?.trim()).filter(Boolean).join(" "))
     .filter(Boolean);
+  const key = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase("es");
+  const names = full.map((name, i) => {
+    const m = /^(.+?)\s*\(([^)]+)\)$/.exec(name);
+    if (!m) return name;
+    // Solo si lo de antes del paréntesis es otro invitado de la misma invitación
+    const isCompanion = full.some((other, j) => j !== i && key(other) === key(m[1]));
+    if (!isCompanion) return name;
+    const parts = m[2].split(",").map((s) => s.trim()).filter(Boolean);
+    return parts[parts.length - 1] || name;
+  });
   if (names.length <= 1) return names[0] || "";
   return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 }
