@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useSupabase } from "@/lib/use-supabase";
 import { SideSelector, type GroupSide } from "@/components/side-selector";
+import { ChildCheckbox } from "@/components/child-checkbox";
 
 interface EditGuestModalProps {
   isOpen: boolean;
@@ -15,6 +16,7 @@ interface EditGuestModalProps {
     email?: string | null;
     group_id: string;
     slots: number;
+    is_child?: boolean;
   }) => void;
   guest: {
     id: string;
@@ -24,6 +26,8 @@ interface EditGuestModalProps {
     email?: string;
     group_id: string;
     slots?: number;
+    /** undefined = la columna is_child no existe aún (migración 012) */
+    is_child?: boolean;
   } | null;
 }
 
@@ -44,6 +48,8 @@ export function EditGuestModal({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [slots, setSlots] = useState(1);
+  const [isChild, setIsChild] = useState(false);
+  const childSupported = typeof guest?.is_child === "boolean";
   const [selectedGroupId, setSelectedGroupId] = useState("");
   const [groups, setGroups] = useState<GuestGroupOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -85,6 +91,7 @@ export function EditGuestModal({
       setPhone(guest.phone || "");
       setEmail(guest.email || "");
       setSlots(guest.slots ?? 1);
+      setIsChild(!!guest.is_child);
       setSelectedGroupId(guest.group_id);
       fetchGroups();
     }
@@ -116,6 +123,7 @@ export function EditGuestModal({
           email: email.trim() || null,
           group_id: selectedGroupId,
           slots: slots,
+          ...(childSupported ? { is_child: isChild } : {}),
         })
         .eq("id", guest.id);
 
@@ -138,6 +146,7 @@ export function EditGuestModal({
         email: email.trim() || null,
         group_id: selectedGroupId,
         slots: slots,
+        ...(childSupported ? { is_child: isChild } : {}),
       });
       onClose();
     } catch (err: unknown) {
@@ -263,6 +272,8 @@ export function EditGuestModal({
               ))}
             </select>
           </div>
+
+          {childSupported && <ChildCheckbox checked={isChild} onChange={setIsChild} />}
 
           {side && (
             <SideSelector

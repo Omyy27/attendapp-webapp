@@ -130,7 +130,19 @@ export const SAMPLE_GIFT_COPY = {
 
 /** Aviso debajo del QR */
 export const SAMPLE_QR_NOTICE =
-  "Nos gustaría que estuvieras tanto en la ceremonia como en la recepción; por eso tendrás un registro de ingreso, así que lleva tu celular.";
+  "Es indispensable asistir tanto a la ceremonia como a la celebración. En la entrada se revisará este código QR, así que lleva tu celular.";
+
+/** Fecha límite para confirmar (recuadro "Confirma tu asistencia") */
+export const SAMPLE_RSVP_DEADLINE = {
+  label: "Fecha límite para confirmar",
+  date: "domingo 6 de diciembre de 2026",
+};
+
+/** Aviso en "Información de la boda", visible antes y después de confirmar */
+export const SAMPLE_ATTENDANCE_NOTICE = {
+  eyebrow: "Importante",
+  text: "Es indispensable asistir tanto a la ceremonia como a la celebración. En la entrada se revisará tu código QR para el ingreso.",
+};
 
 // Textos fijos del lugar sorpresa; el mensaje principal lo escribe la novia en Ajustes.
 export const SAMPLE_REVEAL_COPY = {

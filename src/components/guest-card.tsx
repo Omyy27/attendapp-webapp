@@ -13,6 +13,8 @@ export interface Guest {
   group_id: string;
   slots: number;
   status: "pending" | "opened" | "confirmed" | "checked_in";
+  /** Niño: va con sus padres, no se le envía invitación (migración 012) */
+  is_child?: boolean;
   checked_in_at?: string;
   opened_at?: string | null;
   group: {
@@ -124,6 +126,11 @@ export const GuestCard = memo(function GuestCard({
             {(guest.slots ?? 1) > 1 && (
               <span className="text-[10px] font-semibold text-gold-deep bg-gold-faint dark:text-gold dark:bg-gold/15 px-1.5 py-0.5 rounded-full">
                 {guest.slots} cupos
+              </span>
+            )}
+            {guest.is_child && (
+              <span className="text-[10px] font-semibold text-sky bg-sky/10 px-1.5 py-0.5 rounded-full">
+                Niño
               </span>
             )}
             {getStatusBadge(guest.status)}

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useSupabase } from "@/lib/use-supabase";
 import { SideSelector, type GroupSide } from "@/components/side-selector";
+import { ChildCheckbox } from "@/components/child-checkbox";
 
 interface AddGuestModalProps {
   isOpen: boolean;
@@ -35,6 +36,9 @@ export function AddGuestModal({
   const [side, setSide] = useState<GroupSide>("bride");
   // La columna `side` puede no existir aún (migración 011): entonces no se muestra
   const [sideSupported, setSideSupported] = useState(false);
+  // Columna is_child (migración 012); si no existe, la casilla no se muestra
+  const [isChild, setIsChild] = useState(false);
+  const [childSupported, setChildSupported] = useState(false);
   const [groups, setGroups] = useState<GuestGroupOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -62,6 +66,9 @@ export function AddGuestModal({
       .eq("wedding_id", weddingId)
       .limit(1);
     setSideSupported(!sideError);
+
+    const { error: childError } = await supabase.from("guests").select("is_child").limit(1);
+    setChildSupported(!childError);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -108,6 +115,7 @@ export function AddGuestModal({
         email: email.trim() || null,
         slots: slots,
         status: "pending",
+        ...(childSupported ? { is_child: isChild } : {}),
       });
 
       if (guestError) throw guestError;
@@ -117,6 +125,7 @@ export function AddGuestModal({
       setPhone("");
       setEmail("");
       setSlots(1);
+      setIsChild(false);
       setNewGroupName("");
       setNewGroupTable("");
       setSide("bride");
@@ -232,6 +241,8 @@ export function AddGuestModal({
             />
             <p className="text-[10px] text-muted-soft mt-1">Lugares que ocupa esta invitación</p>
           </div>
+
+          {childSupported && <ChildCheckbox checked={isChild} onChange={setIsChild} />}
 
           {/* Group selection */}
           <div className="border-t border-line pt-3 mt-3">

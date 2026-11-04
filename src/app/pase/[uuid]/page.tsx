@@ -14,6 +14,7 @@ import { coupleFirstNames } from "@/lib/event-format";
 import {
   INVITATION_MUSIC,
   SAMPLE_ADULTS_ONLY,
+  SAMPLE_ATTENDANCE_NOTICE,
   SAMPLE_DRESS_CODE,
   SAMPLE_GALLERY,
   SAMPLE_GIFT_COPY,
@@ -23,6 +24,7 @@ import {
   SAMPLE_PREVIEW_LINES,
   SAMPLE_QR_NOTICE,
   SAMPLE_REVEAL_COPY,
+  SAMPLE_RSVP_DEADLINE,
 } from "@/lib/invitation-sample";
 import { renderPassImage } from "@/lib/pass-image";
 
@@ -559,6 +561,7 @@ export default function GuestPassPage({
                           {SAMPLE_REVEAL_COPY.organizerText}
                           {passData.reveal_enabled ? ` ${SAMPLE_REVEAL_COPY.organizerRevealText}` : ""}
                         </p>
+                        <RsvpDeadline />
                         <button
                           type="button"
                           onClick={handleManualRefresh}
@@ -577,6 +580,7 @@ export default function GuestPassPage({
                         <p className="text-sm text-slate-600 leading-relaxed mt-2">
                           {SAMPLE_REVEAL_COPY.confirmText}
                         </p>
+                        <RsvpDeadline />
                         <button
                           type="button"
                           onClick={handleConfirm}
@@ -675,6 +679,20 @@ export default function GuestPassPage({
                     Celebración solo para adultos
                   </p>
                   <p className="text-sm text-slate-600 leading-relaxed mt-2">{SAMPLE_ADULTS_ONLY}</p>
+                </div>
+
+                {/* Asistencia obligatoria a ceremonia y celebración (control con QR) */}
+                <div className="mt-7 border-t border-inv-rose/50 pt-7 text-center">
+                  <svg className="mx-auto h-6 w-6 text-inv-rose-deep" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1" />
+                    <rect x="14" y="3" width="7" height="7" rx="1" />
+                    <rect x="3" y="14" width="7" height="7" rx="1" />
+                    <path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" />
+                  </svg>
+                  <p className="text-[10px] uppercase tracking-[0.3em] text-inv-rose-deep font-semibold mt-2">
+                    {SAMPLE_ATTENDANCE_NOTICE.eyebrow}
+                  </p>
+                  <p className="text-sm text-slate-600 leading-relaxed mt-2">{SAMPLE_ATTENDANCE_NOTICE.text}</p>
                 </div>
               </section>
 
@@ -1037,6 +1055,22 @@ function ColorSwatch({ hexes, name, crossed = false }: { hexes: string[]; name: 
       />
       <span className="text-[11px] leading-tight text-slate-600">{name}</span>
     </li>
+  );
+}
+
+/** Fecha límite para confirmar, dentro del recuadro "Confirma tu asistencia" */
+function RsvpDeadline() {
+  return (
+    <div className="mt-4 border-t border-inv-rose/40 pt-4">
+      <p className="flex items-center justify-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.25em] text-inv-rose-deep">
+        <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
+        </svg>
+        {SAMPLE_RSVP_DEADLINE.label}
+      </p>
+      <p className="mt-1 font-serif text-lg text-inv-olive-deep">{SAMPLE_RSVP_DEADLINE.date}</p>
+    </div>
   );
 }
 

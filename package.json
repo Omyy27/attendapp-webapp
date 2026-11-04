@@ -12,6 +12,7 @@
     "@supabase/ssr": "^0.12.5",
     "@supabase/supabase-js": "^2.112.4",
     "driver.js": "^1.8.0",
+    "exceljs": "^4.4.0",
     "html5-qrcode": "^2.3.8",
     "konva": "^10.6.0",
     "leaflet": "^1.9.4",

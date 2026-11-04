@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { coupleInitials, eventInstant, formatEventDate, formatGuestNames, formatLongDate, formatTime } from "@/lib/event-format";
+import { coupleInitials, eventInstant, formatEventDate, formatGuestNames, formatLongDate, formatTime, orderInvitationGuests } from "@/lib/event-format";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -82,7 +82,7 @@ export async function GET(
     // Invitados de la invitación, en el orden en que se registraron
     const { data: groupGuests } = await supabaseAdmin
       .from("guests")
-      .select("first_name, last_name")
+      .select("id, first_name, last_name, created_at")
       .eq("group_id", group.id)
       .order("created_at");
     const count = groupGuests?.length ?? 0;
@@ -192,7 +192,7 @@ export async function GET(
       {
         group_name: group.name,
         // "Para …" de la invitación: los nombres de sus invitados, no el grupo familiar
-        addressed_to: formatGuestNames(groupGuests || []) || group.name,
+        addressed_to: formatGuestNames(orderInvitationGuests(group.name, groupGuests || [])) || group.name,
         table_number: group.table_number,
         guest_count: guestCount,
         confirmed_count: confirmedCount || 0,

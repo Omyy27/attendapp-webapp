@@ -8,7 +8,6 @@ import { GuestCard, type Guest } from "@/components/guest-card";
 import { AddGuestModal } from "@/components/add-guest-modal";
 import { EditGuestModal } from "@/components/edit-guest-modal";
 import { DeleteConfirm } from "@/components/delete-confirm";
-import { exportToCsv } from "@/lib/csv";
 import { useDriverTour } from "@/lib/use-driver-tour";
 import { UserAvatar } from "@/components/user-avatar";
 import { canManageEvent } from "@/lib/roles";
@@ -17,7 +16,7 @@ const dashboardSteps = [
   { element: "#tour-header", popover: { title: "Bienvenido a Attendapp", description: "Aquí ves el nombre de tu evento y notificaciones." } },
   { element: "#tour-user-avatar", popover: { title: "Tu perfil", description: "Toca tu avatar para ver tu perfil y cerrar sesión." } },
   { element: "#tour-analytics", popover: { title: "Resumen del día", description: "Llegadas, pendientes y mesas activas en tiempo real." } },
-  { element: "#tour-actions", popover: { title: "Acciones rápidas", description: "Descarga tu lista de invitados como CSV o agrega nuevos invitados." } },
+  { element: "#tour-actions", popover: { title: "Acciones rápidas", description: "Descarga el Excel con los enlaces de invitación o agrega nuevos invitados." } },
   { element: "#tour-search", popover: { title: "Busca y filtra", description: "Filtra por nombre, mesa o estado de confirmación." } },
   { element: "#tour-guest-list", popover: { title: "Tu padrón", description: "Lista completa con el estado de cada invitado. Toca un nombre para ver detalles." } },
   { element: "#tour-nav", popover: { title: "Navegación", description: "Accede a Invitados, Escanear y Enviar pases desde aquí." } },
@@ -47,6 +46,7 @@ export default function DashboardPage() {
   // Filtro por quién invitó: null = todos
   const [sideFilter, setSideFilter] = useState<"bride" | "groom" | null>(null);
   const [hasSides, setHasSides] = useState(false);
+  const [childFilter, setChildFilter] = useState(false);
   const [page, setPage] = useState(1);
   const [role, setRole] = useState("organizer");
 
@@ -236,7 +236,10 @@ export default function DashboardPage() {
     };
   }, [supabase]);
 
-  useEffect(() => { setPage(1); }, [searchQuery, activeFilter, tableFilter, sideFilter]);
+  useEffect(() => { setPage(1); }, [searchQuery, activeFilter, tableFilter, sideFilter, childFilter]);
+
+  // El filtro "Niños" solo aparece si hay niños marcados (migración 012)
+  const hasChildren = useMemo(() => guests.some((g) => g.is_child), [guests]);
 
   const filteredGuests = useMemo(() => guests.filter((guest) => {
     const matchesSearch =
@@ -258,8 +261,10 @@ export default function DashboardPage() {
     const matchesSide =
       !sideFilter || (guest.group?.side === "groom" ? "groom" : "bride") === sideFilter;
 
-    return matchesSearch && matchesFilter && matchesTable && matchesSide;
-  }), [guests, searchQuery, activeFilter, tableFilter, sideFilter]);
+    const matchesChild = !childFilter || !!guest.is_child;
+
+    return matchesSearch && matchesFilter && matchesTable && matchesSide && matchesChild;
+  }), [guests, searchQuery, activeFilter, tableFilter, sideFilter, childFilter]);
 
   const totalPages = Math.ceil(filteredGuests.length / ITEMS_PER_PAGE);
   const paginatedGuests = useMemo(() => filteredGuests.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE), [filteredGuests, page]);
@@ -352,6 +357,7 @@ export default function DashboardPage() {
     email?: string | null;
     group_id: string;
     slots: number;
+    is_child?: boolean;
   }) {
     setShowEditModal(false);
     setEditingGuest(null);
@@ -366,26 +372,37 @@ export default function DashboardPage() {
               email: updated.email ?? undefined,
               group_id: updated.group_id,
               slots: updated.slots,
+              ...(updated.is_child !== undefined ? { is_child: updated.is_child } : {}),
             }
           : g
       )
     );
   }
 
-  const handleExportCsv = useCallback(() => {
-    const csvData = filteredGuests.map((g) => ({
-      Nombre: g.first_name,
-      Apellido: g.last_name,
-      Grupo: g.group.name,
-      Mesa: g.group.table_number,
-      Cupos: g.slots ?? 1,
-      Estado: g.status === "checked_in" ? "Llego" : g.status === "confirmed" ? "Confirmado" : g.status === "opened" ? "Abrió la carta" : "Pendiente",
-      Telefono: g.phone || "",
-      Email: g.email || "",
-    }));
-
-    exportToCsv(csvData, `attendapp-padron-${new Date().toISOString().slice(0, 10)}.csv`);
-  }, [filteredGuests]);
+  // Excel con los enlaces de invitación de todo el evento (lo genera el servidor)
+  const [excelState, setExcelState] = useState<"idle" | "loading" | "error">("idle");
+  async function handleDownloadExcel() {
+    setExcelState("loading");
+    try {
+      const res = await fetch("/api/export/invitations");
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      const name =
+        /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] ||
+        "invitaciones-enlaces.xlsx";
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setExcelState("idle");
+    } catch {
+      setExcelState("error");
+    }
+  }
 
   return (
     <div className="min-h-screen bg-surface pb-28 md:pb-10">
@@ -502,8 +519,8 @@ export default function DashboardPage() {
         <section id="tour-actions" className="px-5 md:px-8 pt-5 pb-1">
           <div className="flex gap-3">
             <button
-              onClick={handleExportCsv}
-              disabled={filteredGuests.length === 0}
+              onClick={handleDownloadExcel}
+              disabled={excelState === "loading"}
               className="flex-1 bg-ink dark:bg-gold dark:text-ink text-white rounded-xl py-3 px-4 flex items-center justify-center gap-2 text-sm font-semibold shadow-lift hover:bg-ink-light dark:hover:bg-gold-deep transition-colors disabled:opacity-50"
             >
               <svg className="w-4 h-4 text-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -511,7 +528,7 @@ export default function DashboardPage() {
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" y1="15" x2="12" y2="3" />
               </svg>
-              Exportar CSV
+              {excelState === "loading" ? "Generando…" : "Descargar Excel"}
             </button>
             <button
               onClick={() => setShowAddModal(true)}
@@ -524,6 +541,11 @@ export default function DashboardPage() {
               Agregar
             </button>
           </div>
+          {excelState === "error" && (
+            <p className="mt-2 text-xs text-rose-600" role="alert">
+              No se pudo generar el Excel. Intenta de nuevo.
+            </p>
+          )}
         </section>
         )}
 
@@ -574,6 +596,19 @@ export default function DashboardPage() {
                   </button>
                 ))}
               </>
+            )}
+            {hasChildren && (
+              <button
+                onClick={() => setChildFilter((cur) => !cur)}
+                aria-pressed={childFilter}
+                className={`whitespace-nowrap text-xs font-semibold px-3 py-1.5 rounded-full transition-colors ${
+                  childFilter
+                    ? "bg-ink text-white dark:bg-gold dark:text-ink"
+                    : "bg-card border border-line-strong text-content-soft hover:bg-field"
+                }`}
+              >
+                Niños
+              </button>
             )}
             {availableTables.length > 0 && (
               <>

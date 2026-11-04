@@ -105,6 +105,51 @@ export function formatGuestNames(
   return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 }
 
+/** Palabras de parentesco usadas como nombre de un acompañante sin nombre propio */
+const COMPANION_WORDS = new Set([
+  "esposo", "esposa", "madre", "padre", "pareja", "primo", "prima",
+  "hijo", "hija", "acompañante", "acompanante", "novio", "novia", "amigo", "amiga",
+]);
+
+const fold = (s: string) =>
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Orden estable de los invitados de una invitación, para que el "Para …" no cambie
+ * de un día a otro (los de un mismo grupo suelen tener el mismo `created_at`):
+ * 1. Acompañantes al final ("Esposo", "Madre", "Ana Pérez (Esposo)"…).
+ * 2. En el orden en que aparecen en el nombre de la invitación ("Heylemm & Victor").
+ * 3. Desempate fijo por `created_at` e `id`.
+ */
+export function orderInvitationGuests<
+  T extends { first_name: string | null; last_name: string | null; created_at?: string | null; id?: string | null },
+>(groupName: string, guests: T[]): T[] {
+  const name = fold(groupName || "");
+  const fullOf = (g: T) => [g.first_name, g.last_name].map((s) => s?.trim()).filter(Boolean).join(" ");
+  const fulls = guests.map((g) => fold(fullOf(g)));
+  const isCompanion = (g: T, i: number) => {
+    const first = fold(g.first_name || "");
+    if (!fold(g.last_name || "") && COMPANION_WORDS.has(first)) return true;
+    const m = /^(.+?)\s*\(([^)]+)\)$/.exec(fullOf(g));
+    return !!m && fulls.some((other, j) => j !== i && other === fold(m[1]));
+  };
+  const position = (g: T) => {
+    const first = fold(g.first_name || "");
+    const at = first ? name.indexOf(first) : -1;
+    return at === -1 ? Number.MAX_SAFE_INTEGER : at;
+  };
+  return guests
+    .map((g, i) => ({ g, companion: isCompanion(g, i) ? 1 : 0, pos: position(g) }))
+    .sort(
+      (a, b) =>
+        a.companion - b.companion ||
+        a.pos - b.pos ||
+        (a.g.created_at || "").localeCompare(b.g.created_at || "") ||
+        (a.g.id || "").localeCompare(b.g.id || "")
+    )
+    .map((x) => x.g);
+}
+
 /**
  * Zona horaria del evento. Colombia no tiene horario de verano, así que el
  * desfase es fijo. Se usa para el contador regresivo de la invitación.
