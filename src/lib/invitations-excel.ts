@@ -54,10 +54,37 @@ function phoneNeedsReview(phone: string): boolean {
   return d.startsWith("57") && !d.slice(2).startsWith("3");
 }
 
-function statusNote(g: ExportGroup): string {
-  if (g.guests.some((p) => p.status === "confirmed" || p.status === "checked_in")) return "Ya confirmó";
-  if (g.guests.some((p) => p.status === "opened" || p.opened_at)) return "Ya abrió la invitación";
-  return "";
+const STATUS_LABEL: Record<string, string> = {
+  pending: "Pendiente",
+  opened: "Abrió invitación",
+  confirmed: "Confirmado",
+  checked_in: "Llegó",
+};
+const STATUS_COLOR: Record<string, string> = {
+  pending: "FF9CA3AF",
+  opened: "FFD97706",
+  confirmed: "FF15803D",
+  checked_in: "FF1D4ED8",
+};
+
+const isConfirmed = (p: ExportGuest) => p.status === "confirmed" || p.status === "checked_in";
+
+/** Estado de una persona; "pending" con opened_at cuenta como abierta */
+function personStatus(p: ExportGuest): string {
+  if (p.status === "pending" && p.opened_at) return "opened";
+  return STATUS_LABEL[p.status] ? p.status : "pending";
+}
+
+/** Estado de la invitación completa a partir de sus personas */
+function groupStatus(g: ExportGroup): { key: string; label: string } {
+  const n = g.guests.length;
+  const arrived = g.guests.filter((p) => p.status === "checked_in").length;
+  const conf = g.guests.filter(isConfirmed).length;
+  if (arrived === n) return { key: "checked_in", label: "Llegó" };
+  if (conf === n) return { key: "confirmed", label: "Confirmado" };
+  if (conf > 0) return { key: "confirmed", label: `Confirmado parcial (${conf}/${n})` };
+  if (g.guests.some((p) => personStatus(p) === "opened")) return { key: "opened", label: "Abrió invitación" };
+  return { key: "pending", label: "Pendiente" };
 }
 
 export async function buildInvitationsWorkbook({
@@ -96,6 +123,7 @@ export async function buildInvitationsWorkbook({
     { header: "Inv. #", width: 7 },
     { header: "Nombre", width: 18 },
     { header: "Apellido", width: 24 },
+    { header: "Estado", width: 18 },
     { header: "Niño", width: 7 },
     { header: "Teléfono", width: 16 },
     { header: "Familia (invitación)", width: 46 },
@@ -121,14 +149,14 @@ export async function buildInvitationsWorkbook({
               : "Sin teléfono: WhatsApp abre para elegir el contacto"
           );
         }
-        const st = statusNote(g);
-        if (st) notes.push(st);
       }
+      const st = personStatus(p);
       const send = !!p.phone && !kidsOnly;
       const row = ws.addRow([
         i + 1,
         p.first_name || "",
         p.last_name || "",
+        STATUS_LABEL[st],
         p.is_child ? "Sí" : "No",
         p.phone || null,
         g.name,
@@ -142,8 +170,9 @@ export async function buildInvitationsWorkbook({
         null,
         notes.join("; ") || null,
       ]);
-      row.getCell(10).font = LINK_FONT;
-      if (send) row.getCell(11).font = LINK_FONT;
+      row.getCell(4).font = { bold: true, color: { argb: STATUS_COLOR[st] } };
+      row.getCell(11).font = LINK_FONT;
+      if (send) row.getCell(12).font = LINK_FONT;
       if (i % 2 === 1) row.eachCell({ includeEmpty: true }, (c) => (c.fill = BAND_FILL));
     }
   });
@@ -157,6 +186,7 @@ export async function buildInvitationsWorkbook({
     { header: "Para (texto de la invitación)", width: 48 },
     { header: "Invitados de", width: 12 },
     { header: "Cupos", width: 7 },
+    { header: "Estado", width: 26 },
     { header: "Teléfonos", width: 30 },
     { header: "Enlace invitación", width: 60 },
     { header: "Enviar por WhatsApp", width: 18 },
@@ -171,15 +201,15 @@ export async function buildInvitationsWorkbook({
     else {
       if (phones.some(phoneNeedsReview)) notes.push("Revisar teléfono");
       if (!phones.length) notes.push("Sin teléfono: WhatsApp abre para elegir el contacto");
-      const st = statusNote(g);
-      if (st) notes.push(st);
     }
+    const st = groupStatus(g);
     const row = ws2.addRow([
       i + 1,
       g.name,
       para,
       side,
       g.guests.length,
+      st.label,
       phones.join(", ") || null,
       { text: url, hyperlink: url },
       kidsOnly
@@ -189,8 +219,9 @@ export async function buildInvitationsWorkbook({
       null,
       notes.join("; ") || null,
     ]);
-    row.getCell(7).font = LINK_FONT;
-    if (!kidsOnly) row.getCell(8).font = LINK_FONT;
+    row.getCell(6).font = { bold: true, color: { argb: STATUS_COLOR[st.key] } };
+    row.getCell(8).font = LINK_FONT;
+    if (!kidsOnly) row.getCell(9).font = LINK_FONT;
   });
   const lastDataRow = ws2.rowCount;
   ws2.addRow([]);
