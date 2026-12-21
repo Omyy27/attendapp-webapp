@@ -20,7 +20,8 @@ export interface PassImageData {
   qrDataUrl: string;
   code: string;
   guestCount: number;
-  tableNumber: number;
+  /** Sin mesa asignada no se dibuja la columna */
+  tableNumber: number | null;
   eventTime: string;
   dressCode: string;
   venueName: string;
@@ -254,15 +255,16 @@ export async function renderPassImage(data: PassImageData): Promise<Blob> {
     y += 120;
 
     // Mesa / horas / Vestimenta (con ceremonia: las dos horas por separado)
+    const tableCol = data.tableNumber == null ? [] : [{ label: "MESA", value: `Mesa ${data.tableNumber}` }];
     const cols = data.ceremony
       ? [
-          { label: "MESA", value: `Mesa ${data.tableNumber}` },
+          ...tableCol,
           { label: "CEREMONIA", value: data.ceremony.time || "—" },
           { label: "RECEPCIÓN", value: data.eventTime },
           { label: "VESTIMENTA", value: data.dressCode },
         ]
       : [
-          { label: "MESA", value: `Mesa ${data.tableNumber}` },
+          ...tableCol,
           { label: "HORA", value: data.eventTime },
           { label: "VESTIMENTA", value: data.dressCode },
         ];

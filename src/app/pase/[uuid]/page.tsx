@@ -39,7 +39,7 @@ interface PassData {
   group_name: string;
   /** Nombres de los invitados de la invitación ("Ana Pérez y Luis Gómez") */
   addressed_to?: string;
-  table_number: number;
+  table_number: number | null;
   guest_count: number;
   confirmed_count: number;
   event_time: string;
@@ -440,11 +440,12 @@ export default function GuestPassPage({
   );
 
   const details = [
-    {
+    // Sin mesa asignada (p. ej. los novios) no se muestra la casilla
+    ...(passData.table_number == null ? [] : [{
       label: "Mesa",
       value: `Mesa ${passData.table_number}`,
       icon: <path d="M12 12c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm6 2v-4h-2V8c0-1.1-.9-2-2-2H10c-1.1 0-2 .9-2 2v2H6v4h2v2h8v-2h2z" />,
-    },
+    }]),
     {
       label: "Cupo",
       value: `${passData.guest_count} invitados`,
@@ -625,8 +626,12 @@ export default function GuestPassPage({
                   {details.map((item, i) => (
                     <div
                       key={item.label}
-                      className={`px-2 py-4 text-center border-inv-rose/50 ${i < 2 ? "border-b" : ""} ${
-                        i % 2 === 0 ? "border-r" : ""
+                      className={`px-2 py-4 text-center border-inv-rose/50 ${
+                        // Cuadrícula de 2: línea bajo todas menos la última fila; con
+                        // número impar, la última ocupa las dos columnas
+                        i < details.length - (details.length % 2 === 0 ? 2 : 1) ? "border-b" : ""
+                      } ${i % 2 === 0 && i < details.length - 1 ? "border-r" : ""} ${
+                        details.length % 2 === 1 && i === details.length - 1 ? "col-span-2" : ""
                       }`}
                     >
                       <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400 font-semibold flex items-center justify-center gap-1.5">
