@@ -1,139 +1,133 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useSupabase } from "@/lib/use-supabase";
 import { Avatar } from "@/components/ui/avatar";
+import { fold, formatGuestNames, guestDisplayNames, orderInvitationGuests } from "@/lib/event-format";
+import { formatEntryTime, postCheckin, type GuestStatus } from "@/lib/checkin";
 
-interface SearchResult {
+interface SearchGuest {
   id: string;
-  first_name: string;
-  last_name: string;
-  table_number: number;
-  group_name: string;
-  guest_count: number;
-  status: "pending" | "opened" | "confirmed" | "checked_in";
+  name: string;
+  initials: string;
+  status: GuestStatus;
+  checked_in_at: string | null;
+  pass_uuid: string;
+  table_number: number | null;
+  /** Nombres de la invitación: "Rafael Fernandez y Esposa" */
+  invitation: string;
+  /** Nombre propio e invitación sin tildes, para filtrar */
+  haystack: string;
 }
+
+const MAX_RESULTS = 30;
 
 export default function BackupSearchPage() {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [guests, setGuests] = useState<SearchGuest[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [lastCheckin, setLastCheckin] = useState<{ name: string; time: string } | null>(null);
-  const [weddingId, setWeddingId] = useState<string | null>(null);
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const supabase = useSupabase();
 
-  useEffect(() => {
-    async function init() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+  // La lista completa se carga una vez y se filtra en el teléfono: resultados al instante
+  const loadGuests = useCallback(async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return setLoadError(true);
 
-      const { data: organizer } = await supabase
-        .from("organizers")
-        .select("wedding_id")
-        .eq("user_id", user.id)
-        .single();
+    const { data: organizer } = await supabase
+      .from("organizers")
+      .select("wedding_id")
+      .eq("user_id", user.id)
+      .single();
+    if (!organizer?.wedding_id) return setLoadError(true);
 
-      if (organizer?.wedding_id) {
-        setWeddingId(organizer.wedding_id);
-      }
-    }
-    init();
+    const { data: groups, error } = await supabase
+      .from("guest_groups")
+      .select("name, pass_uuid, table_number, guests(id, first_name, last_name, status, checked_in_at, created_at)")
+      .eq("wedding_id", organizer.wedding_id);
+    if (error) return setLoadError(true);
+
+    const list = groups.flatMap((group) => {
+      const members = orderInvitationGuests(group.name, group.guests);
+      const names = guestDisplayNames(members);
+      const invitation = formatGuestNames(members);
+      return members.map((g, i): SearchGuest => {
+        const words = names[i].split(/\s+/);
+        return {
+          id: g.id,
+          name: names[i],
+          initials: `${words[0]?.charAt(0) || ""}${words[1]?.charAt(0) || ""}`,
+          status: g.status || "pending",
+          checked_in_at: g.checked_in_at,
+          pass_uuid: group.pass_uuid,
+          table_number: group.table_number,
+          invitation,
+          haystack: fold(`${g.first_name || ""} ${g.last_name || ""} ${invitation} ${group.name}`),
+        };
+      });
+    });
+    list.sort((a, b) => a.name.localeCompare(b.name, "es"));
+    setGuests(list);
+    setLoadError(false);
   }, [supabase]);
 
-  const searchGuests = useCallback(async (searchQuery: string) => {
-    if (!weddingId || searchQuery.length < 2) {
-      setResults([]);
-      return;
-    }
-
-    setSearching(true);
-
-    const { data: groups } = await supabase
-      .from("guest_groups")
-      .select("id, name, table_number")
-      .eq("wedding_id", weddingId);
-
-    if (!groups || groups.length === 0) {
-      setResults([]);
-      setSearching(false);
-      return;
-    }
-
-    const groupMap = new Map(groups.map((g) => [g.id, g]));
-    const groupIds = groups.map((g) => g.id);
-
-    const { data: guests } = await supabase
-      .from("guests")
-      .select("*")
-      .in("group_id", groupIds)
-      .or(`first_name.ilike.%${searchQuery}%,last_name.ilike.%${searchQuery}%`)
-      .limit(20);
-
-    if (!guests) {
-      setResults([]);
-      setSearching(false);
-      return;
-    }
-
-    const mapped = guests.map((g) => {
-      const group = groupMap.get(g.group_id);
-      return {
-        id: g.id,
-        first_name: g.first_name,
-        last_name: g.last_name,
-        table_number: group?.table_number || 0,
-        group_name: group?.name || "",
-        guest_count: 0,
-        status: g.status || "pending",
-      };
-    });
-
-    setResults(mapped);
-    setSearching(false);
-  }, [weddingId, supabase]);
-
   useEffect(() => {
-    const timer = setTimeout(() => {
-      searchGuests(query);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [query, searchGuests]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial de datos
+    loadGuests();
+  }, [loadGuests]);
 
-  async function handleCheckin(guestId: string, name: string) {
-    await supabase
-      .from("guests")
-      .update({
-        status: "checked_in",
-        checked_in_at: new Date().toISOString(),
-        checked_in_method: "manual",
-      })
-      .eq("id", guestId);
+  // Realtime: entradas registradas desde otros teléfonos
+  useEffect(() => {
+    const reloadSoon = () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      reloadTimerRef.current = setTimeout(() => loadGuests(), 800);
+    };
+    const channel = supabase
+      .channel("scanner-search-rt")
+      .on("postgres_changes", { event: "*", schema: "public", table: "guests" }, reloadSoon)
+      .subscribe();
+    return () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, loadGuests]);
 
-    const { data: guest } = await supabase
-      .from("guests")
-      .select("group_id")
-      .eq("id", guestId)
-      .single();
+  const hasQuery = query.trim().length >= 2;
+  const matches = useMemo(() => {
+    const words = fold(query).split(" ").filter(Boolean);
+    if (!guests || !hasQuery) return [];
+    return guests.filter((g) => words.every((w) => g.haystack.includes(w)));
+  }, [guests, query, hasQuery]);
+  const results = matches.slice(0, MAX_RESULTS);
 
-    if (guest?.group_id) {
-      await supabase.from("scan_logs").insert({
-        group_id: guest.group_id,
-        guest_id: guestId,
-        result: "valid",
-        scan_type: "manual",
-      });
-    }
-
-    setLastCheckin({
-      name,
-      time: new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }),
+  async function handleCheckin(guest: SearchGuest) {
+    if (busyId) return;
+    setBusyId(guest.id);
+    setActionError(null);
+    const outcome = await postCheckin({
+      uuid: guest.pass_uuid,
+      guest_ids: [guest.id],
+      method: "manual",
     });
+    setBusyId(null);
 
-    // Optimista: marcar en la lista sin re-buscar
-    setResults((prev) =>
-      prev.map((r) => (r.id === guestId ? { ...r, status: "checked_in" } : r))
+    if (outcome.result !== "valid" && outcome.result !== "already_used") {
+      setActionError("message" in outcome ? outcome.message : "No se pudo registrar la entrada");
+      return;
+    }
+    const time = outcome.group.guests.find((g) => g.id === guest.id)?.checked_in_at || null;
+    setGuests((prev) =>
+      prev?.map((g) => (g.id === guest.id ? { ...g, status: "checked_in", checked_in_at: time } : g)) ?? prev
     );
+    if (outcome.result === "valid") {
+      setLastCheckin({ name: guest.name, time: formatEntryTime(time) });
+    } else {
+      setActionError(`${guest.name}: ${outcome.message}`);
+    }
   }
 
   return (
@@ -167,6 +161,11 @@ export default function BackupSearchPage() {
             </svg>
             <input
               type="text"
+              autoFocus
+              autoComplete="off"
+              autoCorrect="off"
+              enterKeyHint="search"
+              aria-label="Buscar invitado por nombre"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Nombre y apellido..."
@@ -174,7 +173,8 @@ export default function BackupSearchPage() {
             />
             {query && (
               <button
-                onClick={() => { setQuery(""); setResults([]); }}
+                onClick={() => setQuery("")}
+                aria-label="Borrar búsqueda"
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-soft hover:text-content-soft"
               >
                 <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
@@ -200,9 +200,16 @@ export default function BackupSearchPage() {
 
         {/* Results */}
         <section className="px-5 md:px-8 pt-4">
-          {query.length >= 2 && (
+          {actionError && (
+            <p role="alert" className="mb-3 rounded-xl bg-rose-600 text-white text-sm font-medium px-4 py-3">
+              {actionError}
+            </p>
+          )}
+
+          {hasQuery && guests && (
             <p className="text-xs font-semibold text-muted-soft uppercase tracking-wide mb-2.5">
-              {searching ? "Buscando..." : `${results.length} resultado${results.length !== 1 ? "s" : ""} para "${query}"`}
+              {`${matches.length} resultado${matches.length !== 1 ? "s" : ""}`}
+              {matches.length > MAX_RESULTS && ` · se muestran ${MAX_RESULTS}`}
             </p>
           )}
 
@@ -210,52 +217,68 @@ export default function BackupSearchPage() {
             {results.map((result) => (
               <article
                 key={result.id}
-                className={`bg-card border border-line rounded-xl p-3.5 shadow-card flex items-center gap-3 ${
-                  result.status === "checked_in" ? "opacity-90" : ""
-                }`}
+                className="bg-card border border-line rounded-xl p-3.5 shadow-card flex items-center gap-3"
               >
                 <Avatar
-                  initials={`${result.first_name.charAt(0)}${result.last_name.charAt(0)}`}
+                  initials={result.initials}
                   variant={result.status === "checked_in" ? "emerald" : "gold"}
                 />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-content truncate">
-                    {result.first_name} {result.last_name}
+                  <p className="text-sm font-semibold text-content break-words">{result.name}</p>
+                  <p className="text-xs text-muted mt-0.5 break-words">
+                    {[
+                      result.table_number && `Mesa ${result.table_number}`,
+                      result.invitation !== result.name && result.invitation,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
-                  <p className="text-[11px] text-muted mt-0.5">
-                    Mesa {result.table_number} · {result.group_name}
-                  </p>
+                  {(result.status === "pending" || result.status === "opened") && (
+                    <span className="inline-block mt-1 text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
+                      Sin confirmar
+                    </span>
+                  )}
                 </div>
                 {result.status !== "checked_in" ? (
                   <button
-                    onClick={() => handleCheckin(result.id, `${result.first_name} ${result.last_name}`)}
-                    className="bg-ink dark:bg-gold dark:text-ink text-white text-xs font-semibold px-3.5 py-2.5 rounded-lg whitespace-nowrap hover:bg-ink-light dark:hover:bg-gold-deep transition-colors shrink-0"
+                    type="button"
+                    disabled={!!busyId}
+                    onClick={() => handleCheckin(result)}
+                    className="min-h-12 bg-ink dark:bg-gold dark:text-ink text-white text-xs font-semibold px-3.5 rounded-lg whitespace-nowrap hover:bg-ink-light dark:hover:bg-gold-deep transition-colors shrink-0 disabled:opacity-60"
                   >
-                    Registrar llegada
+                    {busyId === result.id ? "Registrando…" : "Registrar llegada"}
                   </button>
                 ) : (
-                  <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1.5 rounded-full whitespace-nowrap flex items-center gap-1 shrink-0">
-                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-                    </svg>
-                    Ya llegó
+                  <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-full whitespace-nowrap shrink-0">
+                    Ya entró{result.checked_in_at && ` · ${formatEntryTime(result.checked_in_at)}`}
                   </span>
                 )}
               </article>
             ))}
           </div>
 
-          {query.length >= 2 && !searching && results.length === 0 && (
+          {loadError && !guests ? (
             <div className="text-center py-10">
-              <p className="text-sm text-muted">No se encontraron invitados</p>
-              <p className="text-xs text-muted-soft mt-1">Intenta con otro nombre</p>
+              <p className="text-sm text-muted">No se pudo cargar la lista de invitados</p>
+              <button
+                type="button"
+                onClick={() => loadGuests()}
+                className="mt-3 min-h-12 px-5 rounded-xl border border-line-strong text-sm font-semibold text-content"
+              >
+                Reintentar
+              </button>
             </div>
-          )}
-
-          {query.length < 2 && (
-            <div className="text-center py-10">
-              <p className="text-sm text-muted-soft">Escribe al menos 2 letras para buscar</p>
-            </div>
+          ) : !guests ? (
+            <p className="text-center py-10 text-sm text-muted">Cargando la lista…</p>
+          ) : !hasQuery ? (
+            <p className="text-center py-10 text-sm text-muted">Escribe al menos 2 letras para buscar</p>
+          ) : (
+            results.length === 0 && (
+              <div className="text-center py-10">
+                <p className="text-sm text-muted">No se encontraron invitados</p>
+                <p className="text-xs text-muted mt-1">Prueba solo con el nombre o el apellido</p>
+              </div>
+            )
           )}
         </section>
 

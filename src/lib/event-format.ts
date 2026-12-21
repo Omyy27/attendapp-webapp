@@ -88,11 +88,20 @@ export function coupleFirstNames(coupleName?: string | null): string | null {
 export function formatGuestNames(
   guests: { first_name: string | null; last_name: string | null }[]
 ): string {
-  const full = guests
-    .map((g) => [g.first_name, g.last_name].map((s) => s?.trim()).filter(Boolean).join(" "))
-    .filter(Boolean);
+  const names = guestDisplayNames(guests).filter(Boolean);
+  if (names.length <= 1) return names[0] || "";
+  return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
+}
+
+/** Nombre a mostrar de cada invitado, en el mismo orden (ver `formatGuestNames`) */
+export function guestDisplayNames(
+  guests: { first_name: string | null; last_name: string | null }[]
+): string[] {
+  const full = guests.map((g) =>
+    [g.first_name, g.last_name].map((s) => s?.trim()).filter(Boolean).join(" ")
+  );
   const key = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase("es");
-  const names = full.map((name, i) => {
+  return full.map((name, i) => {
     const m = /^(.+?)\s*\(([^)]+)\)$/.exec(name);
     if (!m) return name;
     // Solo si lo de antes del paréntesis es otro invitado de la misma invitación
@@ -101,8 +110,6 @@ export function formatGuestNames(
     const parts = m[2].split(",").map((s) => s.trim()).filter(Boolean);
     return parts[parts.length - 1] || name;
   });
-  if (names.length <= 1) return names[0] || "";
-  return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 }
 
 /** Palabras de parentesco usadas como nombre de un acompañante sin nombre propio */
@@ -111,7 +118,8 @@ const COMPANION_WORDS = new Set([
   "hijo", "hija", "acompañante", "acompanante", "novio", "novia", "amigo", "amiga",
 ]);
 
-const fold = (s: string) =>
+/** Minúsculas, sin tildes ni espacios de más: para comparar nombres */
+export const fold = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
